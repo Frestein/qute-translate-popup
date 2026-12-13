@@ -264,7 +264,7 @@ def build_popup_js(message, provider):
                         return;
                     }}
                 }} catch (err) {{
-                    // Fall through to the legacy copy path.
+                    /* Fall through to the legacy copy path. */
                 }}
             }}
             showCopyResult(fallbackCopy(text));

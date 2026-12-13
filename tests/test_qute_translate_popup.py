@@ -1,5 +1,7 @@
 import os
 import runpy
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -189,6 +191,24 @@ class PopupJSTests(unittest.TestCase):
 
         self.assertIn(urllib.parse.quote(payload), code)
         self.assertNotIn(payload, code)
+
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_single_line_payload_is_valid_javascript(self):
+        js_code = userscript["build_popup_js"](
+            urllib.parse.quote("Hello"), urllib.parse.quote("Google Translate")
+        ).replace("\n", " ")
+
+        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as tmp:
+            script = Path(tmp) / "popup.js"
+            script.write_text(js_code, encoding="utf-8")
+            result = subprocess.run(  # noqa: S603
+                [shutil.which("node"), "--check", str(script)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_main_writes_single_line_jseval_command(self):
         with tempfile.TemporaryDirectory(dir="/tmp/opencode") as tmp:
