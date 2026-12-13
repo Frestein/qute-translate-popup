@@ -8,7 +8,11 @@ import urllib.parse
 import requests
 
 
-def js(message, provider):
+class TranslationError(Exception):
+    """Raised when a translation provider cannot return a translation."""
+
+
+def build_popup_js(message, provider):
     styles = {
         "position": "fixed",
         "top": "10px",
@@ -268,32 +272,58 @@ def js(message, provider):
     """
 
 
+def build_page_translation_url(url, target_lang):
+    query = urllib.parse.urlencode({"sl": "auto", "tl": target_lang, "u": url})
+    return f"https://translate.google.com/translate?{query}"
+
+
 def translate_google(text, target_lang, timeout=5):
-    encoded_text = urllib.parse.quote(text)
-    url = f"https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl={target_lang}&dt=t&q={encoded_text}"
     try:
-        response = requests.get(url, timeout=timeout)
+        response = requests.get(
+            "https://translate.googleapis.com/translate_a/single",
+            params={
+                "client": "gtx",
+                "sl": "auto",
+                "tl": target_lang,
+                "dt": "t",
+                "q": text,
+            },
+            timeout=timeout,
+        )
         response.raise_for_status()
         response_json = response.json()
-        translated_text = ""
-        for i in response_json[0]:
-            translated_text += i[0]
-        return translated_text
-    except Exception as e:
-        sys.exit(f"Google Translate error: {e}")
+        return "".join(item[0] for item in response_json[0])
+    except requests.HTTPError as e:
+        status = e.response.status_code if e.response is not None else "unknown"
+        raise TranslationError(f"Google Translate HTTP error: {status}") from e
+    except requests.RequestException as e:
+        raise TranslationError(
+            f"Google Translate request failed: {type(e).__name__}"
+        ) from e
+    except (ValueError, KeyError, IndexError, TypeError) as e:
+        raise TranslationError(
+            "Google Translate returned an unexpected response"
+        ) from e
 
 
 def translate_libretranslate(text, url, key, target_lang, timeout=5):
     try:
         response = requests.post(
-            f"{url}/translate",
+            f"{url.rstrip('/')}/translate",
             data={"q": text, "source": "auto", "target": target_lang, "api_key": key},
             timeout=timeout,
         )
         response.raise_for_status()
         return response.json()["translatedText"]
-    except Exception as e:
-        sys.exit(f"LibreTranslate error: {e}")
+    except requests.HTTPError as e:
+        status = e.response.status_code if e.response is not None else "unknown"
+        raise TranslationError(f"LibreTranslate HTTP error: {status}") from e
+    except requests.RequestException as e:
+        raise TranslationError(
+            f"LibreTranslate request failed: {type(e).__name__}"
+        ) from e
+    except (ValueError, KeyError, TypeError) as e:
+        raise TranslationError("LibreTranslate returned an unexpected response") from e
 
 
 def main():
@@ -326,11 +356,20 @@ def main():
         help="Target language for translation",
     )
     parser.add_argument(
+        "--timeout",
+        type=float,
+        default=5,
+        help="HTTP timeout in seconds",
+    )
+    parser.add_argument(
         "--url",
         action="store_true",
         help="Translate the current URL instead of selected text",
     )
     args = parser.parse_args()
+
+    if args.timeout <= 0:
+        parser.error("--timeout must be greater than zero")
 
     qute_fifo = os.getenv("QUTE_FIFO")
     if not qute_fifo:
@@ -338,34 +377,52 @@ def main():
             f"Error: {sys.argv[0]} can not be run as a standalone script.\n"
         )
         sys.stderr.write(
-            "It is a qutebrowser userscript. In order to use it, call it using 'spawn --userscript' as described in qute://help/userscripts.html\n"
+            "It is a qutebrowser userscript. In order to use it, call it using "
+            "'spawn --userscript' as described in qute://help/userscripts.html\n"
         )
         sys.exit(1)
 
     if args.url:
-        current_url = urllib.parse.quote(os.getenv("QUTE_URL", ""))
-        translated_url = f"https://translate.google.com/translate?sl=auto&tl={args.target_lang}&u={urllib.parse.quote(current_url)}"
+        if args.provider != "google":
+            sys.exit("--url can only be used with the google provider")
+        current_url = os.getenv("QUTE_URL", "")
+        if not current_url:
+            sys.exit("No current URL")
+        translated_url = build_page_translation_url(current_url, args.target_lang)
         with open(qute_fifo, "a") as fifo:
             fifo.write(f"open -t {translated_url}\n")
-    else:
-        text = os.getenv("QUTE_SELECTED_TEXT", "")
-        if not text or text.isspace():
-            sys.exit("No selected text")
+        return
 
+    text = os.getenv("QUTE_SELECTED_TEXT", "")
+    if not text or text.isspace():
+        sys.exit("No selected text")
+
+    try:
         if args.provider == "google":
-            translated_text = translate_google(text, args.target_lang)
+            translated_text = translate_google(
+                text, args.target_lang, timeout=args.timeout
+            )
             used_provider = "Google Translate"
         else:
             translated_text = translate_libretranslate(
-                text, args.libretranslate_url, args.libretranslate_key, args.target_lang
+                text,
+                args.libretranslate_url,
+                args.libretranslate_key,
+                args.target_lang,
+                timeout=args.timeout,
             )
             used_provider = "LibreTranslate"
+    except TranslationError as e:
+        sys.exit(str(e))
 
-        js_code = js(
-            urllib.parse.quote(translated_text), urllib.parse.quote(used_provider)
-        ).replace("\n", " ")
-        with open(qute_fifo, "a") as fifo:
-            fifo.write(f"jseval -q {js_code}\n")
+    if not translated_text:
+        sys.exit("Translation returned an empty result")
+
+    js_code = build_popup_js(
+        urllib.parse.quote(translated_text), urllib.parse.quote(used_provider)
+    ).replace("\n", " ")
+    with open(qute_fifo, "a") as fifo:
+        fifo.write(f"jseval -q {js_code}\n")
 
 
 if __name__ == "__main__":
