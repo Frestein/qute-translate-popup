@@ -37,6 +37,9 @@ def build_popup_js(message, provider):
     (function() {{
         var oldBoxes = document.querySelectorAll('.qute-translate-popup');
         for (var i = 0; i < oldBoxes.length; i++) {{
+            if (typeof oldBoxes[i].quteTranslateCleanup === 'function') {{
+                oldBoxes[i].quteTranslateCleanup();
+            }}
             oldBoxes[i].remove();
         }}
         var box = document.createElement('div');
@@ -127,6 +130,40 @@ def build_popup_js(message, provider):
 
         document.body.appendChild(box);
 
+        var lifecycle = new AbortController();
+        var listenerSignal = lifecycle.signal;
+        var bodyUserSelect = null;
+        var suppressClick = false;
+
+        function listen(target, type, handler) {{
+            target.addEventListener(type, handler, {{ signal: listenerSignal }});
+        }}
+
+        function disableSelection() {{
+            if (bodyUserSelect === null) {{
+                bodyUserSelect = document.body.style.userSelect;
+            }}
+            document.body.style.userSelect = 'none';
+        }}
+
+        function restoreSelection() {{
+            if (bodyUserSelect !== null) {{
+                document.body.style.userSelect = bodyUserSelect;
+                bodyUserSelect = null;
+            }}
+        }}
+
+        function suppressNextClick() {{
+            suppressClick = true;
+            setTimeout(function() {{ suppressClick = false; }}, 0);
+        }}
+
+        function cleanup() {{
+            restoreSelection();
+            lifecycle.abort();
+        }}
+        box.quteTranslateCleanup = cleanup;
+
         function adjustSize() {{
             var oldOverflow = contentDiv.style.overflow;
             contentDiv.style.overflow = 'visible';
@@ -160,7 +197,7 @@ def build_popup_js(message, provider):
             box.style.transform = 'translate(' + x + 'px, ' + y + 'px)';
         }}
 
-        titleBar.addEventListener('mousedown', function(e) {{
+        listen(titleBar, 'mousedown', function(e) {{
             if (e.target === copyBtn || copyBtn.contains(e.target)) return;
             isDragging = true;
             startX = e.clientX;
@@ -168,35 +205,74 @@ def build_popup_js(message, provider):
             var translate = getTranslate();
             startTranslateX = translate.x;
             startTranslateY = translate.y;
-            document.body.style.userSelect = 'none';
+            disableSelection();
             e.preventDefault();
         }});
 
-        document.addEventListener('mousemove', function(e) {{
+        listen(document, 'mousemove', function(e) {{
             if (!isDragging) return;
             var dx = e.clientX - startX;
             var dy = e.clientY - startY;
             setTranslate(startTranslateX + dx, startTranslateY + dy);
         }});
 
-        document.addEventListener('mouseup', function(e) {{
+        listen(document, 'mouseup', function(e) {{
             if (isDragging) {{
                 isDragging = false;
-                document.body.style.userSelect = '';
+                restoreSelection();
+                suppressNextClick();
             }}
         }});
 
-        copyBtn.addEventListener('click', function(e) {{
+        function showCopyResult(copied) {{
+            copyBtn.innerText = copied ? '✓ Copied!' : '✗ Error';
+            setTimeout(function() {{ copyBtn.innerText = '📋 Copy'; }}, 1500);
+        }}
+
+        function fallbackCopy(text) {{
+            var textarea = document.createElement('textarea');
+            textarea.style.position = 'fixed';
+            textarea.style.opacity = '0';
+            textarea.value = text;
+            document.body.appendChild(textarea);
+            textarea.focus();
+            textarea.select();
+            var copied = false;
+            try {{
+                copied = document.execCommand('copy');
+            }} catch (err) {{
+                copied = false;
+            }}
+            textarea.remove();
+            return copied;
+        }}
+
+        function copyText(text) {{
+            if (
+                typeof navigator !== 'undefined' &&
+                navigator.clipboard &&
+                typeof navigator.clipboard.writeText === 'function'
+            ) {{
+                try {{
+                    var result = navigator.clipboard.writeText(text);
+                    if (result && typeof result.then === 'function') {{
+                        result.then(function() {{
+                            showCopyResult(true);
+                        }}, function() {{
+                            showCopyResult(fallbackCopy(text));
+                        }});
+                        return;
+                    }}
+                }} catch (err) {{
+                    // Fall through to the legacy copy path.
+                }}
+            }}
+            showCopyResult(fallbackCopy(text));
+        }}
+
+        listen(copyBtn, 'click', function(e) {{
             e.stopPropagation();
-            var textToCopy = decodeURIComponent("{message}");
-            navigator.clipboard.writeText(textToCopy).then(function() {{
-                var originalText = copyBtn.innerText;
-                copyBtn.innerText = '✓ Copied!';
-                setTimeout(function() {{ copyBtn.innerText = originalText; }}, 1500);
-            }}).catch(function(err) {{
-                copyBtn.innerText = '✗ Error';
-                setTimeout(function() {{ copyBtn.innerText = '📋 Copy'; }}, 1500);
-            }});
+            copyText(decodeURIComponent("{message}"));
         }});
 
         var isResizing = false;
@@ -205,7 +281,7 @@ def build_popup_js(message, provider):
         var startResizeX, startResizeY, startResizeLeft, startResizeTop;
 
         Object.entries(resizers).forEach(function([corner, resizer]) {{
-            resizer.addEventListener('mousedown', function(e) {{
+            listen(resizer, 'mousedown', function(e) {{
                 e.stopPropagation();
                 isResizing = true;
                 currentResizer = corner;
@@ -221,11 +297,11 @@ def build_popup_js(message, provider):
                 box.style.top = startResizeTop + 'px';
                 box.style.right = 'auto';
                 box.style.bottom = 'auto';
-                document.body.style.userSelect = 'none';
+                disableSelection();
             }});
         }});
 
-        document.addEventListener('mousemove', function(e) {{
+        listen(document, 'mousemove', function(e) {{
             if (!isResizing) return;
             var dx = e.clientX - startResizeX;
             var dy = e.clientY - startResizeY;
@@ -253,21 +329,26 @@ def build_popup_js(message, provider):
             }}
         }});
 
-        document.addEventListener('mouseup', function(e) {{
+        listen(document, 'mouseup', function(e) {{
             if (isResizing) {{
                 isResizing = false;
                 currentResizer = null;
-                document.body.style.userSelect = '';
+                restoreSelection();
+                suppressNextClick();
             }}
         }});
 
         function removeBox(event) {{
+            if (suppressClick) {{
+                suppressClick = false;
+                return;
+            }}
             if (!box.contains(event.target)) {{
+                cleanup();
                 box.remove();
-                document.removeEventListener('click', removeBox);
             }}
         }}
-        document.addEventListener('click', removeBox);
+        listen(document, 'click', removeBox);
     }})();
     """
 
