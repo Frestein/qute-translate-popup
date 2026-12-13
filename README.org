@@ -1,0 +1,101 @@
+#+title: 🌐 qute-translate-popup
+#+author: Frestein
+#+email: fresteinart@gmail.com
+#+options: toc:nil
+
+[[https://github.com/qutebrowser/qutebrowser/blob/master/doc/userscripts.asciidoc][Userscript]] for [[https://github.com/qutebrowser/qutebrowser][Qutebrowser]] that translates the current page or selected text using [[https://translate.google.com/][Google Translate]] or [[https://github.com/LibreTranslate/LibreTranslate][LibreTranslate]] and shows the result in a popup.
+
+Requires Python 3 and [[https://requests.readthedocs.io/][requests]].
+
+* Installation
+
+Copy =qute-translate-popup= to qutebrowser's userscripts directory and make it executable:
+
+#+begin_src bash
+chmod +x ~/.config/qutebrowser/userscripts/qute-translate-popup
+#+end_src
+
+If you rename it to =translate=, adjust the commands below accordingly.
+
+* Usage
+
+** Translate page
+
+To translate the current page:
+
+#+begin_src text
+spawn --userscript qute-translate-popup --url
+#+end_src
+
+You can specify the target language. For example, to translate to Georgian:
+
+#+begin_src text
+spawn --userscript qute-translate-popup --target_lang ka
+#+end_src
+
+=--url= uses the Google Translate website translator and only works with the default =google= provider.
+
+** Translate selected text
+
+This translates the selection and shows a popup in the top-right corner. Drag the title bar to move it, drag a corner to resize it, or use the Copy button. Click outside the popup to dismiss it.
+
+#+begin_src text
+spawn --userscript qute-translate-popup
+#+end_src
+
+The selected text is sent to the configured translation provider.
+
+** In hint mode
+
+The userscript can also be used in hint mode:
+
+#+begin_src text
+hint links userscript qute-translate-popup
+#+end_src
+
+** Providers and options
+
+Google Translate is the default provider:
+
+#+begin_src text
+spawn --userscript qute-translate-popup --provider google
+#+end_src
+
+LibreTranslate usually requires an API key:
+
+#+begin_src text
+spawn --userscript qute-translate-popup --provider libretranslate --libretranslate_url https://libretranslate.com --libretranslate_key YOUR_KEY
+#+end_src
+
+The HTTP timeout defaults to 5 seconds and can be changed with =--timeout=:
+
+#+begin_src text
+spawn --userscript qute-translate-popup --timeout 10
+#+end_src
+
+* Key-bindings
+
+#+begin_src python
+config.bind('tt', 'spawn --userscript qute-translate-popup')
+#+end_src
+
+* NixOS
+
+You can use a nix-shell shebang for Python dependency management:
+
+#+begin_src bash
+#! /usr/bin/env nix-shell
+#! nix-shell -i python3 -p python3Packages.requests
+#+end_src
+
+* Development
+
+Run the regression tests:
+
+#+begin_src bash
+python3 -m unittest discover -s tests -v
+#+end_src
+
+* License
+
+This project is distributed under the GNU General Public License v3.0 or later. See the [[file:LICENSE][LICENSE]] file for details.
