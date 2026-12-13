@@ -73,6 +73,14 @@ The HTTP timeout defaults to 5 seconds and can be changed with =--timeout=:
 spawn --userscript qute-translate-popup --timeout 10
 #+end_src
 
+** Themes
+
+Three color themes are available: =gruvbox-dark= (the default), =gruvbox-light=, and =soft-blue=:
+
+#+begin_src text
+spawn --userscript qute-translate-popup --theme gruvbox-light
+#+end_src
+
 * Key-bindings
 
 #+begin_src python

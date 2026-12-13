@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 import argparse
+import json
 import os
 import sys
 import urllib.parse
@@ -13,17 +14,65 @@ import requests
 DEFAULT_TARGET_LANG = "ru"
 DEFAULT_TIMEOUT = 5
 DEFAULT_LIBRETRANSLATE_URL = "https://libretranslate.com"
+DEFAULT_THEME = "gruvbox-dark"
 GOOGLE_TRANSLATE_ENDPOINT = "https://translate.googleapis.com/translate_a/single"
 GOOGLE_TRANSLATE_PAGE_URL = "https://translate.google.com/translate"
+
+THEMES = {
+    "gruvbox-dark": {
+        "background": "#282828",
+        "border": "1px solid #504945",
+        "radius": "10px",
+        "shadow": "0 2px 8px rgba(0,0,0,.20)",
+        "title_background": "#3c3836",
+        "title_border": "#504945",
+        "title_color": "#ebdbb2",
+        "provider_background": "#504945",
+        "provider_color": "#fabd2f",
+        "copy_radius": "5px",
+        "content_color": "#d5c4a1",
+        "scrollbar_thumb": "#7c6f64",
+        "scrollbar_thumb_hover": "#d79921",
+        "demo_background": "#1d2021",
+    },
+    "gruvbox-light": {
+        "background": "#fbf1c7",
+        "border": "1px solid #bdae93",
+        "radius": "10px",
+        "shadow": "0 2px 8px rgba(60,56,54,.12)",
+        "title_background": "#ebdbb2",
+        "title_border": "#d5c4a1",
+        "title_color": "#3c3836",
+        "provider_background": "#d5c4a1",
+        "provider_color": "#076678",
+        "copy_radius": "5px",
+        "content_color": "#3c3836",
+        "scrollbar_thumb": "#bdae93",
+        "scrollbar_thumb_hover": "#689d6a",
+        "demo_background": "#d5c4a1",
+    },
+    "soft-blue": {
+        "background": "#f8fbff",
+        "border": "1px solid #c8d6ea",
+        "radius": "15px",
+        "shadow": "0 2px 8px rgba(31,58,95,.10)",
+        "title_background": "#eaf2ff",
+        "title_border": "#d5e3f5",
+        "title_color": "#1f3a5f",
+        "provider_background": "#d6e6ff",
+        "provider_color": "#24558a",
+        "copy_radius": "7px",
+        "content_color": "#243b53",
+        "scrollbar_thumb": "#b7c9e2",
+        "scrollbar_thumb_hover": "#2f6fed",
+        "demo_background": "#e8eef7",
+    },
+}
 
 POPUP_STYLES = {
     "position": "fixed",
     "top": "10px",
     "right": "10px",
-    "backgroundColor": "#FFFFFF",
-    "color": "#000000",
-    "border": "1px solid #000000",
-    "borderRadius": "0",
     "display": "flex",
     "flexDirection": "column",
     "zIndex": "10000",
@@ -51,6 +100,12 @@ POPUP_JS_TEMPLATE = Template(
         var box = document.createElement('div');
         box.classList.add('qute-translate-popup');
         ${styles_js}
+        var theme = ${theme_json};
+        box.style.backgroundColor = theme.background;
+        box.style.border = theme.border;
+        box.style.borderRadius = theme.radius;
+        box.style.boxShadow = theme.shadow;
+        box.style.color = theme.title_color;
         box.style.width = 'auto';
         box.style.minWidth = '300px';
         box.style.height = 'auto';
@@ -61,43 +116,61 @@ POPUP_JS_TEMPLATE = Template(
         titleBar.style.display = 'flex';
         titleBar.style.justifyContent = 'space-between';
         titleBar.style.alignItems = 'center';
-        titleBar.style.padding = '6px 10px';
-        titleBar.style.backgroundColor = '#f0f0f0';
-        titleBar.style.borderBottom = '1px solid #ccc';
+        titleBar.style.padding = '8px 12px';
+        titleBar.style.backgroundColor = theme.title_background;
+        titleBar.style.borderBottom = '1px solid ' + theme.title_border;
+        titleBar.style.color = theme.title_color;
         titleBar.style.fontWeight = 'bold';
         titleBar.style.cursor = 'move';
         titleBar.style.userSelect = 'none';
         titleBar.style.flexShrink = '0';
 
+        var titleGroup = document.createElement('div');
+        titleGroup.style.display = 'flex';
+        titleGroup.style.alignItems = 'center';
+        titleGroup.style.minWidth = '0';
+        titleGroup.style.overflow = 'hidden';
+
         var titleText = document.createElement('span');
-        titleText.innerText = '📝 Translation';
+        titleText.innerText = 'Translation';
+        titleText.style.color = theme.title_color;
         titleText.style.cursor = 'move';
         titleText.style.whiteSpace = 'nowrap';
         titleText.style.flexShrink = '0';
-        titleBar.appendChild(titleText);
+        titleGroup.appendChild(titleText);
 
         var providerSpan = document.createElement('span');
-        providerSpan.innerText = ' [' + decodeURIComponent("${provider}") + ']';
+        providerSpan.innerText = decodeURIComponent("${provider}");
         providerSpan.style.fontSize = '10px';
         providerSpan.style.fontWeight = 'normal';
         providerSpan.style.marginLeft = '8px';
+        providerSpan.style.padding = '2px 7px';
+        providerSpan.style.borderRadius = '9px';
+        providerSpan.style.backgroundColor = theme.provider_background;
+        providerSpan.style.color = theme.provider_color;
         providerSpan.style.overflow = 'hidden';
         providerSpan.style.textOverflow = 'ellipsis';
         providerSpan.style.whiteSpace = 'nowrap';
         providerSpan.style.minWidth = '0';
-        titleBar.appendChild(providerSpan);
+        titleGroup.appendChild(providerSpan);
+        titleBar.appendChild(titleGroup);
 
         var copyBtn = document.createElement('button');
-        copyBtn.innerText = '📋 Copy';
-        copyBtn.style.padding = '2px 8px';
+        copyBtn.innerText = 'Copy';
+        copyBtn.style.padding = '3px 11px';
         copyBtn.style.fontSize = '12px';
         copyBtn.style.cursor = 'pointer';
-        copyBtn.style.border = '1px solid #ccc';
-        copyBtn.style.borderRadius = '3px';
-        copyBtn.style.backgroundColor = '#f5f5f5';
-        copyBtn.style.setProperty('color', '#000000', 'important');
-        copyBtn.style.setProperty('-webkit-text-fill-color', '#000000', 'important');
-        copyBtn.style.marginLeft = '10px';
+        copyBtn.style.setProperty('font-weight', 'normal', 'important');
+        copyBtn.style.setProperty(
+            'font-family', 'Noto Sans, sans-serif', 'important'
+        );
+        copyBtn.style.border = '1px solid transparent';
+        copyBtn.style.borderRadius = theme.copy_radius;
+        copyBtn.style.backgroundColor = theme.provider_background;
+        copyBtn.style.setProperty('color', theme.provider_color, 'important');
+        copyBtn.style.setProperty(
+            '-webkit-text-fill-color', theme.provider_color, 'important'
+        );
         copyBtn.style.flexShrink = '0';
         copyBtn.style.whiteSpace = 'nowrap';
         copyBtn.title = 'Copy translation';
@@ -106,17 +179,37 @@ POPUP_JS_TEMPLATE = Template(
         box.appendChild(titleBar);
 
         var contentDiv = document.createElement('div');
+        contentDiv.classList.add('qute-translate-popup-content');
         contentDiv.style.flex = '1';
         contentDiv.style.overflow = 'auto';
-        contentDiv.style.padding = '10px';
+        contentDiv.style.padding = '16px 14px';
+        contentDiv.style.color = theme.content_color;
+        contentDiv.style.lineHeight = '1.65';
         contentDiv.style.userSelect = 'text';
         contentDiv.style.cursor = 'default';
+        contentDiv.style.scrollbarWidth = 'thin';
+        contentDiv.style.scrollbarColor = theme.scrollbar_thumb + ' transparent';
 
         var textSpan = document.createElement('div');
         textSpan.innerText = decodeURIComponent("${message}");
+        textSpan.style.color = theme.content_color;
         textSpan.style.cursor = 'text';
         textSpan.style.whiteSpace = 'pre-wrap';
         contentDiv.appendChild(textSpan);
+
+        var scrollbarStyle = document.createElement('style');
+        scrollbarStyle.style.display = 'none';
+        scrollbarStyle.textContent =
+            '.qute-translate-popup-content::-webkit-scrollbar ' +
+                '{ width: 8px !important; height: 8px !important; }' +
+            '.qute-translate-popup-content::-webkit-scrollbar-track ' +
+                '{ background: transparent; }' +
+            '.qute-translate-popup-content::-webkit-scrollbar-thumb ' +
+                '{ background: ' + theme.scrollbar_thumb +
+                ' !important; border-radius: 4px; }' +
+            '.qute-translate-popup-content::-webkit-scrollbar-thumb:hover ' +
+                '{ background: ' + theme.scrollbar_thumb_hover + ' !important; }';
+        contentDiv.appendChild(scrollbarStyle);
         box.appendChild(contentDiv);
 
         var corners = ['top-left', 'top-right', 'bottom-left', 'bottom-right'];
@@ -180,6 +273,17 @@ POPUP_JS_TEMPLATE = Template(
         }
         box.quteTranslateCleanup = cleanup;
 
+        var sizeLimits = {
+            minWidth: 300,
+            maxWidth: 600,
+            minHeight: 100,
+            maxHeight: 240
+        };
+
+        function clamp(value, min, max) {
+            return Math.min(max, Math.max(min, value));
+        }
+
         function adjustSize() {
             var oldOverflow = contentDiv.style.overflow;
             contentDiv.style.overflow = 'visible';
@@ -187,10 +291,18 @@ POPUP_JS_TEMPLATE = Template(
             textSpan.style.whiteSpace = 'nowrap';
             var textWidth = textSpan.scrollWidth;
             textSpan.style.whiteSpace = oldWhiteSpace;
-            var targetWidth = Math.min(600, Math.max(300, textWidth + 40));
+            var targetWidth = clamp(
+                textWidth + 40,
+                sizeLimits.minWidth,
+                sizeLimits.maxWidth
+            );
             box.style.width = targetWidth + 'px';
             var fullHeight = box.scrollHeight;
-            var targetHeight = Math.min(240, Math.max(100, fullHeight));
+            var targetHeight = clamp(
+                fullHeight,
+                sizeLimits.minHeight,
+                sizeLimits.maxHeight
+            );
             box.style.height = targetHeight + 'px';
             contentDiv.style.overflow = oldOverflow;
         }
@@ -241,8 +353,8 @@ POPUP_JS_TEMPLATE = Template(
         });
 
         function showCopyResult(copied) {
-            copyBtn.innerText = copied ? '✓ Copied!' : '✗ Error';
-            setTimeout(function() { copyBtn.innerText = '📋 Copy'; }, 1500);
+            copyBtn.innerText = copied ? 'Copied!' : 'Error';
+            setTimeout(function() { copyBtn.innerText = 'Copy'; }, 1500);
         }
 
         function fallbackCopy(text) {
@@ -325,24 +437,40 @@ POPUP_JS_TEMPLATE = Template(
             var newHeight = startHeight;
             var newLeft = startResizeLeft;
             var newTop = startResizeTop;
-            if (currentResizer.includes('right')) newWidth = startWidth + dx;
+            if (currentResizer.includes('right')) {
+                newWidth = clamp(
+                    startWidth + dx,
+                    sizeLimits.minWidth,
+                    sizeLimits.maxWidth
+                );
+            }
             if (currentResizer.includes('left')) {
-                newWidth = startWidth - dx;
-                newLeft = startResizeLeft + dx;
+                newWidth = clamp(
+                    startWidth - dx,
+                    sizeLimits.minWidth,
+                    sizeLimits.maxWidth
+                );
+                newLeft = startResizeLeft + (startWidth - newWidth);
             }
-            if (currentResizer.includes('bottom')) newHeight = startHeight + dy;
+            if (currentResizer.includes('bottom')) {
+                newHeight = clamp(
+                    startHeight + dy,
+                    sizeLimits.minHeight,
+                    sizeLimits.maxHeight
+                );
+            }
             if (currentResizer.includes('top')) {
-                newHeight = startHeight - dy;
-                newTop = startResizeTop + dy;
+                newHeight = clamp(
+                    startHeight - dy,
+                    sizeLimits.minHeight,
+                    sizeLimits.maxHeight
+                );
+                newTop = startResizeTop + (startHeight - newHeight);
             }
-            if (newWidth > 150) {
-                box.style.width = newWidth + 'px';
-                box.style.left = newLeft + 'px';
-            }
-            if (newHeight > 100) {
-                box.style.height = newHeight + 'px';
-                box.style.top = newTop + 'px';
-            }
+            box.style.width = newWidth + 'px';
+            box.style.left = newLeft + 'px';
+            box.style.height = newHeight + 'px';
+            box.style.top = newTop + 'px';
         });
 
         listen(document, 'mouseup', function(e) {
@@ -374,9 +502,12 @@ class TranslationError(Exception):
     """Raised when a translation provider cannot return a translation."""
 
 
-def build_popup_js(message: str, provider: str) -> str:
+def build_popup_js(message: str, provider: str, theme: str = DEFAULT_THEME) -> str:
+    if theme not in THEMES:
+        raise ValueError(f"Unknown theme: {theme}")
     return POPUP_JS_TEMPLATE.substitute(
         styles_js=POPUP_STYLES_JS,
+        theme_json=json.dumps(THEMES[theme]),
         message=message,
         provider=provider,
     )
@@ -489,6 +620,12 @@ def main():
         action="store_true",
         help="Translate the current URL instead of selected text",
     )
+    parser.add_argument(
+        "--theme",
+        choices=sorted(THEMES),
+        default=DEFAULT_THEME,
+        help="Popup color theme",
+    )
     args = parser.parse_args()
 
     if args.timeout <= 0:
@@ -541,7 +678,9 @@ def main():
         sys.exit("Translation returned an empty result")
 
     js_code = build_popup_js(
-        urllib.parse.quote(translated_text), urllib.parse.quote(used_provider)
+        urllib.parse.quote(translated_text),
+        urllib.parse.quote(used_provider),
+        theme=args.theme,
     ).replace("\n", " ")
     write_qute_command(qute_fifo, f"jseval -q {js_code}")
 

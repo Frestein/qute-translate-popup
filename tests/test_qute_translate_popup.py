@@ -180,6 +180,33 @@ class LibreTranslateTests(unittest.TestCase):
         self.assertIn("403", str(raised.exception))
 
 
+class ThemeTests(unittest.TestCase):
+    def test_all_themes_have_the_same_keys(self):
+        themes = userscript["THEMES"]
+        expected_keys = set(next(iter(themes.values())))
+
+        for name, theme in themes.items():
+            with self.subTest(theme=name):
+                self.assertEqual(set(theme), expected_keys)
+
+    def test_selected_theme_is_embedded(self):
+        code = userscript["build_popup_js"](
+            urllib.parse.quote("Hello"),
+            urllib.parse.quote("Google Translate"),
+            theme="soft-blue",
+        )
+
+        self.assertIn('"background": "#f8fbff"', code)
+
+    def test_unknown_theme_is_rejected(self):
+        with self.assertRaises(ValueError):
+            userscript["build_popup_js"](
+                urllib.parse.quote("Hello"),
+                urllib.parse.quote("Google Translate"),
+                theme="unknown",
+            )
+
+
 class PopupJSTests(unittest.TestCase):
     def test_payload_is_percent_encoded(self):
         payload = "'); document.body.innerHTML = 'pwned'; //\n\" onmouseover=\"x"
@@ -194,21 +221,25 @@ class PopupJSTests(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("node"), "node is not installed")
     def test_single_line_payload_is_valid_javascript(self):
-        js_code = userscript["build_popup_js"](
-            urllib.parse.quote("Hello"), urllib.parse.quote("Google Translate")
-        ).replace("\n", " ")
+        for theme in userscript["THEMES"]:
+            with self.subTest(theme=theme):
+                js_code = userscript["build_popup_js"](
+                    urllib.parse.quote("Hello"),
+                    urllib.parse.quote("Google Translate"),
+                    theme=theme,
+                ).replace("\n", " ")
 
-        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as tmp:
-            script = Path(tmp) / "popup.js"
-            script.write_text(js_code, encoding="utf-8")
-            result = subprocess.run(  # noqa: S603
-                [shutil.which("node"), "--check", str(script)],
-                capture_output=True,
-                text=True,
-                check=False,
-            )
+                with tempfile.TemporaryDirectory(dir="/tmp/opencode") as tmp:
+                    script = Path(tmp) / "popup.js"
+                    script.write_text(js_code, encoding="utf-8")
+                    result = subprocess.run(  # noqa: S603
+                        [shutil.which("node"), "--check", str(script)],
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                    )
 
-        self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_main_writes_single_line_jseval_command(self):
         with tempfile.TemporaryDirectory(dir="/tmp/opencode") as tmp:
@@ -231,6 +262,31 @@ class PopupJSTests(unittest.TestCase):
 
         self.assertTrue(output.startswith("jseval -q "))
         self.assertEqual(output.count("\n"), 1)
+
+    def test_main_uses_selected_theme(self):
+        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as tmp:
+            fifo = Path(tmp) / "qute-fifo"
+            env = {
+                "QUTE_FIFO": str(fifo),
+                "QUTE_SELECTED_TEXT": "Hello",
+            }
+            with (
+                mock.patch.dict(os.environ, env, clear=True),
+                mock.patch.object(
+                    userscript["sys"],
+                    "argv",
+                    ["qute-translate-popup", "--theme", "soft-blue"],
+                ),
+                mock.patch.object(
+                    userscript["requests"],
+                    "get",
+                    return_value=self.google_response("Привет"),
+                ),
+            ):
+                userscript["main"]()
+            output = fifo.read_text(encoding="utf-8")
+
+        self.assertIn('"background": "#f8fbff"', output)
 
     @staticmethod
     def google_response(text):
