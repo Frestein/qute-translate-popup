@@ -5,6 +5,8 @@
 
 [[https://github.com/qutebrowser/qutebrowser/blob/master/doc/userscripts.asciidoc][Userscript]] for [[https://github.com/qutebrowser/qutebrowser][Qutebrowser]] that translates the current page or selected text using [[https://translate.google.com/][Google Translate]] or [[https://github.com/LibreTranslate/LibreTranslate][LibreTranslate]] and shows the result in a popup.
 
+[[file:assets/demo-soft-blue.png]]
+
 Requires Python 3 and [[https://requests.readthedocs.io/][requests]].
 
 * Installation
@@ -102,6 +104,12 @@ Run the regression tests:
 
 #+begin_src bash
 python3 -m unittest discover -s tests -v
+#+end_src
+
+To regenerate the theme screenshots (requires PyQt6, Pillow, and QtWebEngine):
+
+#+begin_src bash
+QT_QPA_PLATFORM=offscreen python3 scripts/generate-demo-images.py
 #+end_src
 
 * License
